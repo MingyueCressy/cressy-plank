@@ -152,25 +152,14 @@ button.main.end{background:var(--ok);color:#04231a}
   'use strict';
   const KEY = 'plank_v1';
   const DEF_GOAL = 120;  // 秒
-  // 种子数据：2026-12-27 成功一次（Cressy 补记）
-  const SEED = { days: { '2026-12-27': { s: 120, n: 1 } } };
-
   /* ---------- 存储 ---------- */
   let data = load();
   function load(){
     try{
       const d = JSON.parse(localStorage.getItem(KEY));
-      if(d && d.days){
-        // 种子：2026-12-27 首次打卡（在页面诞生前完成，Cressy 2026-12-27 补记）
-        Object.keys(SEED.days).forEach(k=>{ if(!d.days[k]) d.days[k]=SEED.days[k]; });
-        // localStorage 里可能是老数据（没种子）→ 写回一份，避免每次加载靠兜底
-        try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){}
-        return d;
-      }
+      if(d && d.days) return d;
     }catch(e){}
-    const fresh = { goal: DEF_GOAL, days: JSON.parse(JSON.stringify(SEED.days)) };
-    try{ localStorage.setItem(KEY, JSON.stringify(fresh)); }catch(e){}
-    return fresh;
+    return { goal: DEF_GOAL, days: {} };
   }
   function save(){ try{ localStorage.setItem(KEY, JSON.stringify(data)); }catch(e){} }
 
