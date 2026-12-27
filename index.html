@@ -45,6 +45,9 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
 button.main{flex:1;border:none;border-radius:16px;padding:16px 0;font-size:18px;font-weight:600;
   cursor:pointer;transition:transform .08s,background .2s;user-select:none}
 button.main:active{transform:scale(.97)}
+button.main[hidden]{display:none}
+button.main.pause{background:#3a4756;color:#e9edf3}
+button.main.end{background:var(--ok);color:#04231a}
 .go{background:var(--acc);color:#06121f}
 .stop{background:#2a313c;color:var(--txt)}
 .save{background:var(--ok);color:#04231a;display:none}
@@ -113,7 +116,8 @@ button.main:active{transform:scale(.97)}
 
       <div class="btn-row">
         <button class="main go" id="btnGo">开始</button>
-        <button class="main save" id="btnSave">保存这次</button>
+        <button class="main pause" id="btnPause" hidden>暂停</button>
+        <button class="main end" id="btnEnd" hidden>结束</button>
       </div>
       <div class="hint" id="hint"></div>
     </div>
@@ -197,7 +201,9 @@ button.main:active{transform:scale(.97)}
 
   ring.setAttribute('stroke-dasharray', C.toFixed(2));
 
-  let running=false, elapsed=0, lastNow=0, rafId=null;
+  let running=false, elapsed=0, lastNow=0, rafId=null, broken=false;
+  const btnPause = document.getElementById('btnPause');
+  const btnEnd   = document.getElementById('btnEnd');
 
   function fmt(ms){
     const t = Math.max(0, ms);
@@ -223,26 +229,67 @@ button.main:active{transform:scale(.97)}
     rafId = requestAnimationFrame(loop);
   }
 
-  btnGo.addEventListener('click', ()=>{
-    if(!running){
-      running = true;
-      lastNow = performance.now();
-      btnGo.textContent = '停止'; btnGo.className = 'main stop';
-      btnSave.classList.remove('show');
-      hintEl.textContent = '';
-      rafId = requestAnimationFrame(loop);
-    }else{
-      running = false;
-      cancelAnimationFrame(rafId);
-      btnGo.textContent = '开始'; btnGo.className = 'main go';
-      const secs = Math.floor(elapsed/1000);
-      if(secs > 0){
-        btnSave.classList.add('show');
-        hintEl.textContent = '本次 ' + Math.floor(secs/60)+'分'+(secs%60)+'秒 '
-          + (elapsed >= data.goal*1000 ? '· 达标 ✅' : '· 未到 '+Math.floor(data.goal/60)+'分');
-      }
+  // 按钮显隐：未开始=开始｜进行中=暂停+结束｜已暂停（还没结束）=继续+结束
+  function setButtons(){
+    const started = elapsed > 0;
+    if(running){
+      // 进行中：暂停 + 结束
+      btnGo.hidden = true;
+      btnPause.hidden = false; btnPause.textContent = '暂停';
+      btnEnd.hidden = false;
+    } else if(started){
+      // 暂停中：继续 + 结束
+      btnGo.hidden = false; btnGo.textContent = '继续'; btnGo.className = 'main go';
+      btnPause.hidden = true;
+      btnEnd.hidden = false;
+    } else {
+      // 空闲：只有开始
+      btnGo.hidden = false; btnGo.textContent = '开始'; btnGo.className = 'main go';
+      btnPause.hidden = true;
+      btnEnd.hidden = true;
     }
+  }
+
+  btnGo.addEventListener('click', ()=>{
+    if(running) return;
+    running = true;
+    lastNow = performance.now();
+    hintEl.textContent = '';
+    setButtons();
+    rafId = requestAnimationFrame(loop);
   });
+
+  btnPause.addEventListener('click', ()=>{
+    if(!running) return;
+    running = false;
+    cancelAnimationFrame(rafId);
+    btnPause.textContent = '暂停';
+    setButtons();   // → 继续 / 结束
+    hintEl.textContent = '已暂停 · 已计 ' + secClock(elapsed) + ' · 可继续，也可以点「结束」保存';
+    renderStop();
+  });
+
+  btnEnd.addEventListener('click', ()=>{
+    if(running){ running = false; cancelAnimationFrame(rafId); }
+    const secs = Math.floor(elapsed/1000);
+    if(secs <= 0){ setButtons(); return; }
+    const k = todayKey();
+    if(!data.days[k]) data.days[k] = {s:0, n:0};
+    data.days[k].s += secs;
+    data.days[k].n += 1;
+    save();
+    const justNow = data.days[k].s;
+    elapsed = 0; renderStop();
+    btnPause.textContent = '暂停';
+    setButtons();
+    hintEl.textContent = '已保存 · 本次 ' + secClock(secs*1000) + ' · 今天累计 ' + secClock(justNow*1000);
+    renderAll();
+  });
+
+  function secClock(ms){
+    const t = Math.floor(ms/1000);
+    return Math.floor(t/60)+'分'+pad(t%60)+'秒';
+  }
 
   document.getElementById('goalUp').addEventListener('click', ()=>{ setGoal(data.goal+10); });
   document.getElementById('goalDown').addEventListener('click', ()=>{ setGoal(data.goal-10); });
@@ -255,20 +302,6 @@ button.main:active{transform:scale(.97)}
     const d = new Date();
     return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
   }
-
-  btnSave.addEventListener('click', ()=>{
-    const secs = Math.floor(elapsed/1000);
-    if(secs <= 0) return;
-    const k = todayKey();
-    if(!data.days[k]) data.days[k] = {s:0, n:0};
-    data.days[k].s += secs;
-    data.days[k].n += 1;
-    save();
-    btnSave.classList.remove('show');
-    elapsed = 0; renderStop();
-    hintEl.textContent = '已保存 · 今天累计 '+Math.floor(data.days[k].s/60)+'分'+(data.days[k].s%60)+'秒';
-    renderAll();
-  });
 
   /* ---------- 统计 ---------- */
   function isDone(k){ return data.days[k] && data.days[k].s >= data.goal; }
@@ -335,6 +368,7 @@ button.main:active{transform:scale(.97)}
   function renderAll(){ renderStop(); renderStats(); renderCal(); }
 
   renderAll();
+  setButtons();
 })();
 </script>
 </body>
